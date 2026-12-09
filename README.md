@@ -3,6 +3,8 @@
 Glance 日历热力图组件（GitHub 贡献图风格）—— 按天聚合的「时间主键热度」通用组件。
 不绑定任何业务域：传入每天的一个数值（次数 / 距离 / 时长 / 任意计量），
 就渲染成 7 行 × N 周的热力网格 + 月份标签 + 图例 + 汇总统计。
+**原生多系列分段**：每天可拆成任意多个系列（如跑步/爬山、电影/音乐），格子按占比竖切多色；
+系列列数即系列数，模板不写任何业务名。单系列（无 series 列）自动退化为单色格。
 
 ## 来源与协议
 
@@ -21,7 +23,7 @@ Glance 日历热力图组件（GitHub 贡献图风格）—— 按天聚合的�
 | `heatmap-widget.yml` | 已上线版完整 widget（运动热力，Grafana 数据源） |
 | `heatmap-template.txt` | 纯模板片段（数据源无关），套任何 `custom-api` 请求体 |
 | `heatmap.css` | 悬停浮层样式（`lifelog-heat-cell` 多行排版规则） |
-| `sql/` | 日聚合 SQL 参考（`activity-daily.sql` / `media-daily.sql`） |
+| `sql/` | 日聚合 SQL 参考（`activity-daily.sql` 单系列 / `multi-series.sql` 多系列 / `media-daily.sql`） |
 | `preview/` | 上游预览图（仅参考，非本组件截图） |
 
 ## 数据契约
@@ -30,13 +32,17 @@ Glance 日历热力图组件（GitHub 贡献图风格）—— 按天聚合的�
 
 ```text
 POST {Grafana}/api/ds/query
-→ results.<refId>.frames[0].data.values = [dates[], weeks[], weekdays[], counts[], labels[]]
-  dates:    "YYYY-MM-DD"（按 local_date 冻结口径）
-  weeks:    以窗口起始周一为锚的周序（0-based）
-  weekdays: 0=周一 .. 6=周日
-  counts:   当天计量值（场次/条数…），决定格子深浅（scale-by-max）
-  labels:   悬停明细纯文本（多行，\n 分行）
+→ results.<refId>.frames[0].data.values = [
+    dates[], weeks[], weekdays[], counts[],   // 前 4 列固定：日期/周序/周几(0=周一)/当日总量
+    series0[], series1[], ...                 // 可选：每列一个系列当日权重(float≥0)，列数即系列数
+    labels[]                                   // 恒为最后一列：悬停明细纯文本（\n 分行）
+  ]
+  counts 决定格子整体深浅（scale-by-max，仅单系列/零系列时生效）；
+  有 series 列时，格内按各系列权重占比竖切，颜色按列序轮转内置 8 色板。
+  无 series 列（共 5 列）时退化为单色格，与旧版完全兼容。
 ```
+周期标签已中文化：月份 `1月`…`12月`（窗口首月带年份如 `2026年1月`），
+星期只标 `一 / 三 / 五`（周一起始锚点不变）。
 
 ## 快速接入
 
@@ -44,7 +50,7 @@ POST {Grafana}/api/ds/query
 2. 需要 Bearer Token 时把 `Authorization` 头换成你的 `${YOUR_TOKEN}`。
 3. 把 `heatmap.css` 内容并入 Glance 的 `theme.custom-css-file`。
 4. 粘进 `glance.yml` 的对应页面 `columns[].widgets`。
-5. `options.year` 须与 SQL 窗口（`generate_series` 起止）一致。
+5. 多系列：SQL 在 `counts` 后按系列顺序追加 `s0,s1,...` 列（`count(*) FILTER (WHERE …)` 或透视），最后一列恒为 `labels`；颜色顺序与列序一致。
 
 ## 设计原则（与 lifelog 时间主键对齐）
 

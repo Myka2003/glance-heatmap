@@ -1,23 +1,42 @@
-glance-heatmap · 通用日历热力图模板（Glance custom-api）
-改编自 Letterboxd Graph (nichtlegacy/glance-letterboxd-widgets, MIT)
-骨架参考 Thingport activity heatmap (glanceapp/community-widgets, CC0)
+{{- /*
+  glance-heatmap · 通用日历热力图模板（Glance custom-api, 原生多系列分段）
+  改编自 Letterboxd Graph (nichtlegacy/glance-letterboxd-widgets, MIT)
+  骨架参考 Thingport activity heatmap (glanceapp/community-widgets, CC0)
 
-数据契约: Grafana /ds/query 帧 results.<ref>.frames.0.data.values = [dates[], weeks[], weekdays[], counts[], labels[]]
-悬停: 每格 data-popover-type="text" + 原生 <title> 双通道
+  数据契约（Grafana /ds/query 帧，向后兼容）:
+    results.<refId>.frames[0].data.values = [
+      dates[], weeks[], weekdays[], counts[],     // 前 4 列不变（固定语义）
+      series0[], series1[], ...                   // 新增可选列：每列一个系列的当日权重(float≥0)，列数即系列数
+      labels[]                                     // 最后一列恒为悬停明细（纯文本，\n 分行）
+    ]
+    无 series 列（5 列总长）时整格单色，与旧版完全兼容；有 series 列时按占比竖切。
+    系列顺序即颜色顺序；颜色见下方 palette（8 色轮转，不写业务名）。
 
-{{ $dates := .JSON.Array "results.heatDays.frames.0.data.values.0" }}
-{{ $weeksArr := .JSON.Array "results.heatDays.frames.0.data.values.1" }}
-{{ $weekdays := .JSON.Array "results.heatDays.frames.0.data.values.2" }}
-{{ $counts := .JSON.Array "results.heatDays.frames.0.data.values.3" }}
-{{ $labels := .JSON.Array "results.heatDays.frames.0.data.values.4" }}
+  周期标签（中国习惯）:
+    月份 = 中文数字月 “1月”…”12月”，1 日锚点不变；窗口首月带年份 “2026年1月”
+    星期 = 只标 “一 / 三 / 五”（周一=0 锚点不变），不标英文
+
+  options（均可选）:
+    refId  string  Grafana 帧 refId（默认 heatDays）
+    year   int     固定年份窗口（与 SQL 的 generate_series 起止一致；0=自动取首格年份）
+    height int     SVG 目标高度 px（默认 150，整屏版应在卡外层放大）
+*/ -}}
+{{ $refId := .Options.StringOr "refId" "heatDays" }}
+{{ $framePath := printf "results.%s.frames.0" $refId }}
+{{ $values := .JSON.Array (printf "%s.data.values" $framePath) }}
+{{ $dates := .JSON.Array (printf "%s.data.values.0" $framePath) }}
+{{ $weeksArr := .JSON.Array (printf "%s.data.values.1" $framePath) }}
+{{ $weekdays := .JSON.Array (printf "%s.data.values.2" $framePath) }}
+{{ $counts := .JSON.Array (printf "%s.data.values.3" $framePath) }}
+{{ $nCols := len $values }}
+{{ $labels := .JSON.Array (printf "%s.data.values.%d" $framePath (sub $nCols 1)) }}
+{{ $nSeries := 0 }}{{ if gt $nCols 5 }}{{ $nSeries = sub $nCols 5 }}{{ end }}
 {{ $total := .JSON.Int "results.heatStats.frames.0.data.values.0.0" }}
 {{ $daysActive := .JSON.Int "results.heatStats.frames.0.data.values.1.0" }}
-{{ $totalKm := .JSON.Float "results.heatStats.frames.0.data.values.2.0" }}
-{{ $cellSize := 12 }}
-{{ $cellGap := 2 }}
-{{ $labelOffset := 30 }}
-{{ $topOffset := 20 }}
-{{ $fontSize := 9 }}
+{{ $palette := .Options.StringOr "palette" "" }}
+{{ $cellSize := 12 }}{{ $cellGap := 2 }}{{ $labelOffset := 30 }}{{ $topOffset := 20 }}{{ $fontSize := 9 }}
+{{ $svgHeight := .Options.IntOr "height" 150 }}
+{{ $selectedYear := .Options.IntOr "year" 0 }}
 {{ $firstWeek := -1 }}{{ $lastWeek := -1 }}
 {{ range $i, $d := $dates }}
   {{ $wk := (index $weeksArr $i).Int "" }}
@@ -31,30 +50,32 @@ glance-heatmap · 通用日历热力图模板（Glance custom-api）
 {{ $displayWeeks := add (sub $lastWeek $firstWeek) 1 }}
 {{ $viewBoxRight := add (mul $displayWeeks (add $cellSize $cellGap)) (add $labelOffset 3) }}
 {{ $viewBoxBottom := 120 }}
-{{ $fitMaxWidth := div (mul 150 $viewBoxRight) $viewBoxBottom }}
+{{ $fitMaxWidth := div (mul $svgHeight $viewBoxRight) $viewBoxBottom }}
 {{ $visibleStartDate := "" }}
-{{ range $i, $d := $dates }}
-  {{ if eq $visibleStartDate "" }}{{ $visibleStartDate = $d.String "" }}{{ end }}
-{{ end }}
+{{ range $i, $d := $dates }}{{ if eq $visibleStartDate "" }}{{ $visibleStartDate = $d.String "" }}{{ end }}{{ end }}
 <div style="padding-bottom:1rem;max-width:{{ $fitMaxWidth }}px;margin:0 auto;">
   <svg style="display:block;width:100%;height:auto;" viewBox="0 0 {{ $viewBoxRight }} {{ $viewBoxBottom }}" xmlns="http://www.w3.org/2000/svg">
+    {{/* defs: 每系列一档圆角裁剪在格子层统一 clip） */}}
     {{ if ne $visibleStartDate "" }}
       {{ $visibleStartDay := ($visibleStartDate | parseTime "DateOnly" | formatTime "02") }}
       {{ if ne $visibleStartDay "01" }}
-        <text x="{{ $labelOffset }}" y="{{ sub $topOffset 5 }}" font-size="{{ $fontSize }}" fill="var(--color-text-base)">{{ $visibleStartDate | parseTime "DateOnly" | formatTime "Jan" }}</text>
+        {{ $mNum := $visibleStartDate | parseTime "DateOnly" | formatTime "01" }}
+        {{ $mYr := $visibleStartDate | parseTime "DateOnly" | formatTime "2006" }}
+        <text x="{{ $labelOffset }}" y="{{ sub $topOffset 5 }}" font-size="{{ $fontSize }}" fill="var(--color-text-base)">{{ $mYr }}年{{ if eq $mNum "01" }}1月{{ else if eq $mNum "02" }}2月{{ else if eq $mNum "03" }}3月{{ else if eq $mNum "04" }}4月{{ else if eq $mNum "05" }}5月{{ else if eq $mNum "06" }}6月{{ else if eq $mNum "07" }}7月{{ else if eq $mNum "08" }}8月{{ else if eq $mNum "09" }}9月{{ else if eq $mNum "10" }}10月{{ else if eq $mNum "11" }}11月{{ else }}12月{{ end }}</text>
       {{ end }}
     {{ end }}
     {{ range $i, $d := $dates }}
       {{ $date := $d.String "" }}
       {{ $day := $date | parseTime "DateOnly" | formatTime "02" }}
+      {{ $mNum := $date | parseTime "DateOnly" | formatTime "01" }}
       {{ $wk := (index $weeksArr $i).Int "" }}
       {{ if eq $day "01" }}
-        <text x="{{ add $labelOffset (mul (sub $wk $firstWeek) (add $cellSize $cellGap)) }}" y="{{ sub $topOffset 5 }}" font-size="{{ $fontSize }}" fill="var(--color-text-base)">{{ $date | parseTime "DateOnly" | formatTime "Jan" }}</text>
+        <text x="{{ add $labelOffset (mul (sub $wk $firstWeek) (add $cellSize $cellGap)) }}" y="{{ sub $topOffset 5 }}" font-size="{{ $fontSize }}" fill="var(--color-text-base)">{{ if eq $mNum "01" }}1月{{ else if eq $mNum "02" }}2月{{ else if eq $mNum "03" }}3月{{ else if eq $mNum "04" }}4月{{ else if eq $mNum "05" }}5月{{ else if eq $mNum "06" }}6月{{ else if eq $mNum "07" }}7月{{ else if eq $mNum "08" }}8月{{ else if eq $mNum "09" }}9月{{ else if eq $mNum "10" }}10月{{ else if eq $mNum "11" }}11月{{ else }}12月{{ end }}</text>
       {{ end }}
     {{ end }}
-    <text x="0" y="{{ add $topOffset (add (mul 1 (add $cellSize $cellGap)) 10) }}" font-size="{{ $fontSize }}" fill="var(--color-text-base)">Mon</text>
-    <text x="0" y="{{ add $topOffset (add (mul 3 (add $cellSize $cellGap)) 10) }}" font-size="{{ $fontSize }}" fill="var(--color-text-base)">Wed</text>
-    <text x="0" y="{{ add $topOffset (add (mul 5 (add $cellSize $cellGap)) 10) }}" font-size="{{ $fontSize }}" fill="var(--color-text-base)">Fri</text>
+    <text x="0" y="{{ add $topOffset (add (mul 1 (add $cellSize $cellGap)) 10) }}" font-size="{{ $fontSize }}" fill="var(--color-text-base)">一</text>
+    <text x="0" y="{{ add $topOffset (add (mul 3 (add $cellSize $cellGap)) 10) }}" font-size="{{ $fontSize }}" fill="var(--color-text-base)">三</text>
+    <text x="0" y="{{ add $topOffset (add (mul 5 (add $cellSize $cellGap)) 10) }}" font-size="{{ $fontSize }}" fill="var(--color-text-base)">五</text>
     {{ range $i, $d := $dates }}
       {{ $date := $d.String "" }}
       {{ $wk := (index $weeksArr $i).Int "" }}
@@ -62,26 +83,55 @@ glance-heatmap · 通用日历热力图模板（Glance custom-api）
       {{ $count := (index $counts $i).Int "" }}
       {{ $lb := (index $labels $i).String "" }}
       {{ $pop := "" }}
-      {{ if gt $count 0 }}{{ $pop = printf "%s · %d sessions\n" $date $count }}{{ if ne $lb "" }}{{ $pop = concat $pop $lb }}{{ end }}{{ else }}{{ $pop = printf "%s · 0 sessions" $date }}{{ end }}
-      {{ $fill := "#161b22" }}
-      {{ if gt $count 0 }}
-        {{ $level := div (sub (add (mul $count 4) $maxCount) 1) $maxCount }}
-        {{ $fill = "#24472a" }}
-        {{ if eq $level 2 }}{{ $fill = "#2f753a" }}{{ end }}
-        {{ if eq $level 3 }}{{ $fill = "#32a446" }}{{ end }}
-        {{ if ge $level 4 }}{{ $fill = "#39d353" }}{{ end }}
-      {{ end }}
+      {{ if gt $count 0 }}{{ $pop = printf "%s · %d\n" $date $count }}{{ if ne $lb "" }}{{ $pop = concat $pop $lb }}{{ end }}{{ else }}{{ $pop = printf "%s · 0" $date }}{{ end }}
       {{ $x := add $labelOffset (mul (sub $wk $firstWeek) (add $cellSize $cellGap)) }}
       {{ $y := add $topOffset (mul $wd (add $cellSize $cellGap)) }}
-      <rect x="{{ $x }}" y="{{ $y }}" width="{{ $cellSize }}" height="{{ $cellSize }}" fill="{{ $fill }}" rx="2" ry="2" class="lifelog-heat-cell" data-popover-type="text" data-popover-text="{{ $pop }}" data-popover-position="above" data-popover-show-delay="0">
-        <title>{{ $pop }}</title>
-      </rect>
+      {{ if or (eq $nSeries 0) (eq $count 0) }}
+        {{ $fill := "#161b22" }}
+        {{ if gt $count 0 }}
+          {{ $level := div (sub (add (mul $count 4) $maxCount) 1) $maxCount }}
+          {{ $fill = "#24472a" }}
+          {{ if eq $level 2 }}{{ $fill = "#2f753a" }}{{ end }}
+          {{ if eq $level 3 }}{{ $fill = "#32a446" }}{{ end }}
+          {{ if ge $level 4 }}{{ $fill = "#39d353" }}{{ end }}
+        {{ end }}
+        <rect x="{{ $x }}" y="{{ $y }}" width="{{ $cellSize }}" height="{{ $cellSize }}" fill="{{ $fill }}" rx="2" ry="2" class="lifelog-heat-cell" data-popover-type="text" data-popover-text="{{ $pop }}" data-popover-position="above" data-popover-show-delay="0">
+          <title>{{ $pop }}</title>
+        </rect>
+      {{ else }}
+        {{ $sumW := 0.0 }}
+        {{ range $s := $nSeries }}{{ $col := add 4 $s }}{{ $v := (index (.JSON.Array (printf "%s.data.values.%d" $framePath $col)) $i).Float "" }}{{ $sumW = add $sumW $v }}{{ end }}
+        {{ if le $sumW 0.0 }}
+          <rect x="{{ $x }}" y="{{ $y }}" width="{{ $cellSize }}" height="{{ $cellSize }}" fill="#161b22" rx="2" ry="2" class="lifelog-heat-cell" data-popover-type="text" data-popover-text="{{ $pop }}" data-popover-position="above" data-popover-show-delay="0">
+            <title>{{ $pop }}</title>
+          </rect>
+        {{ else }}
+          <g class="lifelog-heat-cell" data-popover-type="text" data-popover-text="{{ $pop }}" data-popover-position="above" data-popover-show-delay="0">
+            <title>{{ $pop }}</title>
+            {{ $clipId := printf "heatclip-%s" $date }}
+            <clipPath id="{{ $clipId }}"><rect x="{{ $x }}" y="{{ $y }}" width="{{ $cellSize }}" height="{{ $cellSize }}" rx="2" ry="2"/></clipPath>
+            <g clip-path="url(#{{ $clipId }})">
+              {{ $cursor := toFloat $x }}
+                            {{ range $s := $nSeries }}
+                {{ $col := add 4 $s }}
+                {{ $vals := .JSON.Array (printf "%s.data.values.%d" $framePath $col) }}
+                {{ $w := (index $vals $i).Float "" }}
+                {{ if gt $w 0.0 }}
+                  {{ $segW := div (mul $w (toFloat $cellSize)) $sumW }}
+                  {{ $color := "#3fb950" }}{{ $cm := mod $s 8 }}{{ if eq $cm 1 }}{{ $color = "#58a6ff" }}{{ else if eq $cm 2 }}{{ $color = "#d29922" }}{{ else if eq $cm 3 }}{{ $color = "#f778ba" }}{{ else if eq $cm 4 }}{{ $color = "#a371f7" }}{{ else if eq $cm 5 }}{{ $color = "#39c5cf" }}{{ else if eq $cm 6 }}{{ $color = "#ff7b72" }}{{ else if eq $cm 7 }}{{ $color = "#79c0ff" }}{{ end }}
+                  <rect x="{{ printf "%.2f" $cursor }}" y="{{ $y }}" width="{{ printf "%.2f" $segW }}" height="{{ $cellSize }}" fill="{{ $color }}"/>
+                  {{ $cursor = add $cursor $segW }}
+                {{ end }}
+              {{ end }}
+            </g>
+          </g>
+        {{ end }}
+      {{ end }}
     {{ end }}
   </svg>
 </div>
 <div class="flex justify-between text-center" style="margin-top:4px;">
-  <div><div class="color-highlight size-h4">{{ $total | formatNumber }}</div><div class="size-h6">Sessions</div></div>
-  <div><div class="color-highlight size-h4">{{ $daysActive | formatNumber }}</div><div class="size-h6">Active Days</div></div>
-  <div><div class="color-highlight size-h4">{{ printf "%.1f" $totalKm }} km</div><div class="size-h6">总距离</div></div>
+  <div><div class="color-highlight size-h4">{{ $total | formatNumber }}</div><div class="size-h6">合计</div></div>
+  <div><div class="color-highlight size-h4">{{ $daysActive | formatNumber }}</div><div class="size-h6">活跃天数</div></div>
   <div><div class="color-highlight size-h4">{{ $bestStreak }}</div><div class="size-h6">最长连续(天)</div></div>
 </div>
