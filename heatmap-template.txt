@@ -50,11 +50,10 @@
 {{ $displayWeeks := add (sub $lastWeek $firstWeek) 1 }}
 {{ $viewBoxRight := add (mul $displayWeeks (add $cellSize $cellGap)) (add $labelOffset 3) }}
 {{ $viewBoxBottom := 120 }}
-{{ $fitMaxWidth := div (mul $svgHeight $viewBoxRight) $viewBoxBottom }}
 {{ $visibleStartDate := "" }}
 {{ range $i, $d := $dates }}{{ if eq $visibleStartDate "" }}{{ $visibleStartDate = $d.String "" }}{{ end }}{{ end }}
-<div style="padding-bottom:1rem;max-width:{{ $fitMaxWidth }}px;margin:0 auto;">
-  <svg style="display:block;width:100%;height:auto;" viewBox="0 0 {{ $viewBoxRight }} {{ $viewBoxBottom }}" xmlns="http://www.w3.org/2000/svg">
+<div class="lifelog-heat-wrap">
+  <svg class="lifelog-heat-svg" viewBox="0 0 {{ $viewBoxRight }} {{ $viewBoxBottom }}" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
     {{/* defs: 每系列一档圆角裁剪在格子层统一 clip） */}}
     {{ if ne $visibleStartDate "" }}
       {{ $visibleStartDay := ($visibleStartDate | parseTime "DateOnly" | formatTime "02") }}
@@ -129,9 +128,4 @@
       {{ end }}
     {{ end }}
   </svg>
-</div>
-<div class="flex justify-between text-center" style="margin-top:4px;">
-  <div><div class="color-highlight size-h4">{{ $total | formatNumber }}</div><div class="size-h6">合计</div></div>
-  <div><div class="color-highlight size-h4">{{ $daysActive | formatNumber }}</div><div class="size-h6">活跃天数</div></div>
-  <div><div class="color-highlight size-h4">{{ $bestStreak }}</div><div class="size-h6">最长连续(天)</div></div>
 </div>
