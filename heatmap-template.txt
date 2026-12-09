@@ -10,6 +10,9 @@
       labels[]                                     // 最后一列恒为悬停明细（纯文本，\n 分行）
     ]
     无 series 列（5 列总长）时整格单色，与旧版完全兼容；有 series 列时按占比竖切。
+    透明度锚点解耦：opacity 由各系列当日权重 $w 相对该系列全窗最大值归一
+    （op=(3w+1)/(den+3) clamp[0.3,1]，den 缺失时回落全局 $maxCount）。
+    权重列放什么由 SQL 决定（条数/时长/距离…），模板不关心单位；改锚点只改 SQL。
     系列顺序即颜色顺序；颜色见下方 palette（8 色轮转，不写业务名）。
 
   周期标签（中国习惯）:
@@ -48,11 +51,14 @@
 {{ range $counts }}{{ if gt (.Int "") 0 }}{{ $curStreak = add $curStreak 1 }}{{ if gt $curStreak $bestStreak }}{{ $bestStreak = $curStreak }}{{ end }}{{ else }}{{ $curStreak = 0 }}{{ end }}{{ end }}
 {{ $maxCount := 0 }}
 {{ range $counts }}{{ if gt (.Int "") $maxCount }}{{ $maxCount = .Int "" }}{{ end }}{{ end }}
+{{ $maxCountF := toFloat $maxCount }}
+{{ $sMax0 := 0.0 }}{{ $sMax1 := 0.0 }}{{ $sMax2 := 0.0 }}{{ $sMax3 := 0.0 }}{{ range $s := $nSeries }}{{ $col := add 4 $s }}{{ $valsS := $root.JSON.Array (printf "%s.data.values.%d" $framePath $col) }}{{ $mS := 0.0 }}{{ range $valsS }}{{ if gt (.Float "") $mS }}{{ $mS = .Float "" }}{{ end }}{{ end }}{{ if eq $s 0 }}{{ $sMax0 = $mS }}{{ else if eq $s 1 }}{{ $sMax1 = $mS }}{{ else if eq $s 2 }}{{ $sMax2 = $mS }}{{ else if eq $s 3 }}{{ $sMax3 = $mS }}{{ end }}{{ end }}
 {{ $displayWeeks := add (sub $lastWeek $firstWeek) 1 }}
 {{ $viewBoxRight := add (mul $displayWeeks (add $cellSize $cellGap)) (add $labelOffset 3) }}
 {{ $viewBoxBottom := 120 }}
 {{ $visibleStartDate := "" }}
 {{ range $i, $d := $dates }}{{ if eq $visibleStartDate "" }}{{ $visibleStartDate = $d.String "" }}{{ end }}{{ end }}
+<div class="lifelog-heat-scroll">
 <div class="lifelog-heat-wrap">
   <svg class="lifelog-heat-svg" viewBox="0 0 {{ $viewBoxRight }} {{ $viewBoxBottom }}" preserveAspectRatio="xMidYMin meet" xmlns="http://www.w3.org/2000/svg">
     {{/* defs: 每系列一档圆角裁剪在格子层统一 clip） */}}
@@ -109,7 +115,7 @@
                 {{ if gt $w 0.0 }}
                   {{ $segW := div (mul $w (toFloat $cellSize)) $sumW }}
                   {{ $color := "#3fb950" }}{{ $cm := mod $s 8 }}{{ if eq $cm 1 }}{{ $color = "#58a6ff" }}{{ else if eq $cm 2 }}{{ $color = "#d29922" }}{{ else if eq $cm 3 }}{{ $color = "#f778ba" }}{{ else if eq $cm 4 }}{{ $color = "#a371f7" }}{{ else if eq $cm 5 }}{{ $color = "#39c5cf" }}{{ else if eq $cm 6 }}{{ $color = "#ff7b72" }}{{ else if eq $cm 7 }}{{ $color = "#79c0ff" }}{{ end }}
-                  <rect x="{{ printf "%.2f" $cursor }}" y="{{ $y }}" width="{{ printf "%.2f" $segW }}" height="{{ $cellSize }}" fill="{{ $color }}"/>
+                  {{ $den := $maxCountF }}{{ if eq $s 0 }}{{ if gt $sMax0 0.0 }}{{ $den = $sMax0 }}{{ end }}{{ else if eq $s 1 }}{{ if gt $sMax1 0.0 }}{{ $den = $sMax1 }}{{ end }}{{ else if eq $s 2 }}{{ if gt $sMax2 0.0 }}{{ $den = $sMax2 }}{{ end }}{{ else if eq $s 3 }}{{ if gt $sMax3 0.0 }}{{ $den = $sMax3 }}{{ end }}{{ end }}{{ $op := div (add (mul $w 3.0) 1.0) (add $den 3.0) }}{{ if lt $op 0.3 }}{{ $op = 0.3 }}{{ end }}{{ if gt $op 1.0 }}{{ $op = 1.0 }}{{ end }}<rect x="{{ printf "%.2f" $cursor }}" y="{{ $y }}" width="{{ printf "%.2f" $segW }}" height="{{ $cellSize }}" fill="{{ $color }}" fill-opacity="{{ printf "%.2f" $op }}"/>
                   {{ $cursor = add $cursor $segW }}
                 {{ end }}
               {{ end }}
@@ -120,3 +126,4 @@
     {{ end }}
   </svg>
 </div>
+</div><!-- /lifelog-heat-scroll -->
