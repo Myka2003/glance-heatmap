@@ -23,7 +23,7 @@ Glance 日历热力图组件（GitHub 贡献图风格）—— 按天聚合的�
 | `heatmap-widget.yml` | 已上线版完整 widget（运动热力，Grafana 数据源） |
 | `heatmap-template.txt` | 纯模板片段（数据源无关），套任何 `custom-api` 请求体 |
 | `heatmap.css` | 悬停浮层样式（`lifelog-heat-cell` 多行排版规则） |
-| `sql/` | 日聚合 SQL 参考（`activity-daily.sql` 运动单系列 / `multi-series.sql` 运动多系列 / `media-daily.sql` 单媒介 / `media-multi-series.sql` 文娱四系列全历史） |
+| `sql/` | 中性形状示例（`example-daily.sql`）；业务域查询请放各自数据仓库（如 Lifelog: `db/queries/`） |
 | `preview/` | 上游预览图（仅参考，非本组件截图） |
 
 ## 数据契约
@@ -48,7 +48,7 @@ POST {Grafana}/api/ds/query
 
 ## 快速接入
 
-1. 把 `heatmap-widget.yml` 里的 `rawSql` 换成你的日聚合 SQL（见 `sql/`）。
+1. 把 `heatmap-widget.yml` 里的 `rawSql` 换成你的日聚合 SQL（契约见上，形状示例见 `sql/example-daily.sql`；业务查询放你的数据仓库）。
 2. 需要 Bearer Token 时把 `Authorization` 头换成你的 `${YOUR_TOKEN}`。
 3. 把 `heatmap.css` 内容并入 Glance 的 `theme.custom-css-file`。
 4. 粘进 `glance.yml` 的对应页面 `columns[].widgets`。

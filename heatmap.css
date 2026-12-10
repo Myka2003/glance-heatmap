@@ -58,7 +58,8 @@ body:has(.lifelog-heat-cell.popover-active) .popover-content {
   .lifelog-heat-cell { stroke: transparent; }
 }
 
-/* ── 文娱热力年份切换（原生 radio + CSS，无 JS）──
+/* ── 年份切换外壳（原生 radio + CSS，无 JS）──
+ * 下方逐年 panel 规则按部署年份列出；新增年份时同步加一行，模板 checked 决定默认面板。
  * 每年一个 panel，默认只显示第一年（最新年，模板 checked）；点年份按钮切到该年。
  * 仅作用于 .lifelog-years 容器，不影响其他卡片。
  */

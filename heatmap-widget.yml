@@ -1,13 +1,13 @@
-# glance-heatmap · 运动热力（整屏版，已上线样式）
-# 数据源: Grafana /api/ds/query (neon-lifelog), 帧列 d/w/wd/n/s0/s1/s2/lb（多系列分段）
+# glance-heatmap · 通用示例（中性占位 SQL；业务查询放数据仓库，如 Lifelog db/queries/）
+# 数据源: Grafana /api/ds/query (your-datasource-uid), 帧列 d/w/wd/n/s0/s1/s2/lb（多系列分段）
 # 依赖: 环境变量 GRAFANA_VIEWER_TOKEN (Viewer 权限)
 # 悬停: Glance 原生 popover (data-popover-type="text"), 无浏览器 <title> 兜底; 需配合 heatmap.css
 # 版面: 整屏拉伸（需配合页面 width: wide）, 本卡不再渲染底部数字统计
 
           - type: custom-api
-            title: 运动热力
-            title-url: https://lifelog-grafana.vercel.app/d/lifelog-home/lifelog-overview
-            url: https://lifelog-grafana.vercel.app/api/ds/query
+            title: 示例热力（改成你的标题）
+            title-url: https://your-grafana.example.com/d/your-dashboard
+            url: https://your-grafana.example.com/api/ds/query
             method: POST
             cache: 15m
             headers:
@@ -18,18 +18,18 @@
               queries:
                 - refId: heatDays
                   datasource:
-                    uid: neon-lifelog
+                    uid: YOUR_DATASOURCE_UID
                     type: postgres
                   rawQuery: true
                   format: table
-                  rawSql: "SELECT gs::date::text AS d, floor(((gs::date - DATE '2025-12-29')::int) / 7) AS w, (extract(isodow from gs::date)::int - 1) AS wd, coalesce(cnt.n, 0) AS n, coalesce(cnt.running, 0) AS s0, coalesce(cnt.treadmill, 0) AS s1, coalesce(cnt.strength, 0) AS s2, coalesce(meta.label, '') AS lb FROM generate_series(DATE '2025-12-29', CURRENT_DATE, INTERVAL '1 day') gs LEFT JOIN (SELECT local_date, count(*) AS n, coalesce(sum(duration_s) FILTER (WHERE activity_type = 'running') / 60.0, 0) AS running, coalesce(sum(duration_s) FILTER (WHERE activity_type = 'treadmill_running') / 60.0, 0) AS treadmill, coalesce(sum(duration_s) FILTER (WHERE activity_type = 'strength_training') / 60.0, 0) AS strength FROM activity.session GROUP BY local_date) cnt ON cnt.local_date = gs::date LEFT JOIN (SELECT s.local_date, string_agg(concat_ws(chr(10), to_char(s.started_at AT TIME ZONE 'Asia/Hong_Kong','HH24:MI') || ' ' || coalesce(nullif(split_part(s.activity_name,' - ',2),''), s.activity_name, s.activity_type), concat_ws(' · ', CASE WHEN s.distance_m > 0 THEN round(s.distance_m/1000.0,1)::text || 'km' END, CASE WHEN s.duration_s > 0 THEN round(s.duration_s/60)::text || '分钟' END, CASE WHEN s.avg_hr IS NOT NULL THEN '♥' || round(s.avg_hr)::text || '/' || round(s.max_hr)::text END, CASE WHEN s.calories > 0 THEN s.calories::int::text || '千卡' END, CASE WHEN pts.n > 0 THEN pts.n::text || '点' END, s.location_name)), chr(10) || chr(10) ORDER BY s.started_at) AS label FROM activity.session s LEFT JOIN (SELECT session_id, count(*) AS n FROM geo.track_points GROUP BY session_id) pts ON pts.session_id = s.id GROUP BY s.local_date) meta ON meta.local_date = gs::date ORDER BY gs;"
+                  rawSql: "SELECT gs::date::text AS d, floor(((gs::date - DATE '2026-01-05')::int) / 7) AS w, (extract(isodow FROM gs::date)::int - 1) AS wd, 0 AS n, 0.0::float8 AS s0, '' AS lb FROM generate_series(DATE '2026-01-05', CURRENT_DATE, INTERVAL '1 day') gs ORDER BY gs;"
                 - refId: heatStats
                   datasource:
-                    uid: neon-lifelog
+                    uid: YOUR_DATASOURCE_UID
                     type: postgres
                   rawQuery: true
                   format: table
-                  rawSql: "SELECT (SELECT count(*) FROM activity.session) AS total, (SELECT count(*) FROM geo.day_points) AS days_active, (SELECT round(sum(distance_m)/1000.0, 1) FROM activity.session) AS total_km;"
+                  rawSql: "SELECT 0 AS total, 0 AS days_active, 0 AS total_km;"
             options:
               refId: heatDays
             template: |
